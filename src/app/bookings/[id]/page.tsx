@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
@@ -38,7 +39,8 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
       title={b.title}
       subtitle={
         <>
-          {d.brandName} × {d.creatorName} · {b.type === "ugc" ? "UGC" : "Dedicated post"} on {PLATFORM_LABEL[b.platform]} · <StatusBadge status={b.status} />
+          <Link href={`/brands/${b.brandId}`} className="text-brand hover:underline">{d.brandName}</Link> ×{" "}
+          <Link href={`/creators/${b.creatorId}`} className="text-brand hover:underline">{d.creatorName}</Link> · {b.type === "ugc" ? "UGC" : "Dedicated post"} on {PLATFORM_LABEL[b.platform]} · <StatusBadge status={b.status} />
         </>
       }
     >

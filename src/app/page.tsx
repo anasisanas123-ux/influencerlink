@@ -21,6 +21,7 @@ export default function Home() {
           <div className="mt-8 flex flex-wrap gap-3">
             <ButtonLink href="/signup?role=brand">I&apos;m a brand</ButtonLink>
             <ButtonLink href="/signup?role=creator" variant="secondary">I&apos;m a creator</ButtonLink>
+            <ButtonLink href="/how-it-works" variant="ghost" className="text-teal-200">How it works →</ButtonLink>
           </div>
         </div>
       </section>

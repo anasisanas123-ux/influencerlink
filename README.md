@@ -16,9 +16,10 @@ npm run dev         # http://localhost:3000
 
 | Role | Login | Password |
 |---|---|---|
-| **Admin** (review queue) | `anas` | `123` (or `ADMIN_PASSWORD`) |
+| **Admin** | `anas` | `123` locally; on Vercel the value of `ADMIN_PASSWORD` |
 | Brand, Premium | brand@glowco.pk | demo1234 |
-| Brand, free | brand@desimasala.pk · brand@voltphone.pk | demo1234 |
+| Brand, Premium | brand@lahorethreads.pk | demo1234 |
+| Brand, free | brand@desimasala.pk · brand@voltphone.pk · brand@fitfuel.pk · brand@roshnihome.pk | demo1234 |
 | Creator, featured | mahnoorstyles@creator.pk | demo1234 |
 | Creator, Premium | ayeshaglows@creator.pk | demo1234 |
 
@@ -39,7 +40,18 @@ Other creators log in as `<handle>@creator.pk` (e.g. hamzatechpk@creator.pk).
 | mahnoorstyles@creator.pk | Get featured | Buy Creator Premium / extend Featured (test-mode payment) |
 | anas | Review queue | Resolve the car-mount dispute, confirm/clear the 3 fake accounts, record payouts |
 
-The seed contains 18 creators. Three of them are deliberately fake (bought followers, bot comments, bought views) so you can watch the detector catch them. Use `npm run db:seed -- --reset` to start over.
+The demo data has 6 brands, 30 creators and 41 bookings: 30 completed bookings spread over six months (with reviews, chat and payouts), plus live bookings in every state. Three creators are deliberately fake (bought followers, bot comments, bought views) and one is borderline, so you can watch the detector catch them.
+
+Start over with `npm run db:seed -- --reset` locally, or **Admin → Tools → Reset demo data** on the website. On deploy, an older demo set is upgraded automatically, but only if no real accounts exist.
+
+## Pages
+
+| Who | Pages |
+|---|---|
+| Everyone | Home, How it works, Pricing, About, FAQ, Contact, Terms, Privacy, Browse creators, creator and brand profiles |
+| Brands | Dashboard, campaigns with recommendations, booking pages, Messages, Payments, Upgrade, Settings (company profile, password) |
+| Creators | Dashboard and payouts, Profile, Social accounts, Messages, Earnings, Get featured, Settings |
+| Admin | Review queue (disputes, flags, payouts, ownership), Users, Bookings, Transactions, Inbox (contact form), Tools (run jobs, reset demo data) |
 
 > PGlite allows one process at a time. Stop `npm run dev` before running `db:seed`.
 
@@ -47,7 +59,7 @@ The seed contains 18 creators. Three of them are deliberately fake (bought follo
 
 | | |
 |---|---|
-| `npm test` | 68 tests: escrow rules, detection, recommendations, JazzCash signing, full money flows against a real Postgres |
+| `npm test` | 69 tests: escrow rules, detection, recommendations, JazzCash signing, full money flows against a real Postgres |
 | `npm run typecheck` / `npm run lint` | |
 | `npm run db:generate` | create a migration after editing `src/lib/db/schema.ts` |
 

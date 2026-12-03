@@ -66,6 +66,7 @@ export const brandProfiles = pgTable("brand_profiles", {
   industry: text("industry"),
   city: text("city"),
   website: text("website"),
+  about: text("about").notNull().default(""),
   premiumUntil: timestamp("premium_until", { withTimezone: true }),
 });
 
@@ -348,3 +349,14 @@ export const purchases = pgTable(
   },
   (t) => [index("purchase_user").on(t.userId)],
 );
+
+// ---------- contact form ----------
+export const contactMessages = pgTable("contact_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  topic: text("topic").notNull(),
+  message: text("message").notNull(),
+  handled: boolean("handled").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

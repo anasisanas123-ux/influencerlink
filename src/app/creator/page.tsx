@@ -44,7 +44,7 @@ export default async function CreatorDashboard() {
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label="Available to withdraw" value={<Pkr v={wallet.available} />} />
         <Stat label="Held in escrow for you" value={<Pkr v={wallet.inEscrow} />} hint="Paid out as each milestone is approved" />
-        <Stat label="Total earned" value={<Pkr v={wallet.earned} />} hint="After the 15% platform commission" />
+        <Stat label="Total earned" value={<Pkr v={wallet.earned} />} hint={<Link href="/creator/earnings" className="text-brand underline">See full history</Link>} />
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

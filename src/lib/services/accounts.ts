@@ -43,3 +43,34 @@ export async function verifyLogin(db: DB, login: string, password: string): Prom
   if (!u || !ok) throw new UserError("Wrong email or password");
   return u.id;
 }
+
+// ---------- settings ----------
+
+export async function updateName(db: DB, userId: string, name: string) {
+  const n = z.string().trim().min(2, "Enter your name").max(80).parse(name);
+  await db.update(s.users).set({ name: n }).where(eq(s.users.id, userId));
+}
+
+export async function changePassword(db: DB, userId: string, current: string, next: string) {
+  const [u] = await db.select().from(s.users).where(eq(s.users.id, userId));
+  if (!u || !(await bcrypt.compare(current, u.passwordHash))) throw new UserError("Your current password is wrong");
+  if (next.length < 8) throw new UserError("New password must be at least 8 characters");
+  if (next === current) throw new UserError("New password must be different from the current one");
+  await db.update(s.users).set({ passwordHash: await bcrypt.hash(next, 10) }).where(eq(s.users.id, userId));
+}
+
+export const brandProfileSchema = z.object({
+  companyName: z.string().trim().min(2, "Enter your company name").max(80),
+  industry: z.string().trim().max(60).default(""),
+  city: z.string().trim().max(60).default(""),
+  website: z.union([z.literal(""), z.string().trim().url("Website must start with https://")]).default(""),
+  about: z.string().trim().max(1500).default(""),
+});
+
+export async function updateBrandProfile(db: DB, userId: string, input: z.input<typeof brandProfileSchema>) {
+  const d = brandProfileSchema.parse(input);
+  await db
+    .update(s.brandProfiles)
+    .set({ companyName: d.companyName, industry: d.industry || null, city: d.city || null, website: d.website || null, about: d.about })
+    .where(eq(s.brandProfiles.userId, userId));
+}

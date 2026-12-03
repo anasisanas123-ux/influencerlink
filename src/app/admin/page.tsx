@@ -5,6 +5,7 @@ import { adminQueues } from "@/lib/services/queries";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, Input, PLATFORM_LABEL, Page, Pkr, Select, Stat, Textarea, date } from "@/components/ui";
 import * as A from "./actions";
+import { AdminNav } from "@/components/admin-nav";
 
 export const metadata = { title: "Review queue" };
 
@@ -14,6 +15,7 @@ export default async function AdminPage() {
 
   return (
     <Page title="Review queue" subtitle="Everything that needs a human decision.">
+      <AdminNav active="/admin" />
       <div className="mb-6 grid gap-4 sm:grid-cols-5">
         <Stat label="Held in escrow" value={<Pkr v={Number(q.totals.held)} />} />
         <Stat label="Gross bookings (GMV)" value={<Pkr v={Number(q.totals.gmv)} />} />

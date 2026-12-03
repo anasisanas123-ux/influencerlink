@@ -106,3 +106,19 @@ describe("plan limits", () => {
     await expect(recheckAuthenticityNow(db, creator.id, new Date(cp.authenticityCheckedAt!.getTime() + 3_600_000))).rejects.toThrow(/re-check again/);
   });
 });
+
+describe("re-checks keep human review decisions", () => {
+  it("a cleared creator stays cleared when the same flags come back", async () => {
+    const { addSelfReportedStats, recomputeAuthenticity, reviewAuthenticityReport } = await import("@/lib/services/creators");
+    const [admin] = await db.insert(s.users).values({ email: "a@il.pk", passwordHash: "x", name: "A", role: "admin" }).returning();
+    // very low engagement → flagged
+    await addSelfReportedStats(db, creator.id, { platform: "instagram", handle: "ali", followers: 100_000, avgViews: 30_000, avgLikes: 150, avgComments: 5, evidenceUrl: "https://x.pk/s", sampleComments: "" });
+    const [pending] = await db.select().from(s.authenticityReports).where(eq(s.authenticityReports.reviewStatus, "pending"));
+    expect(pending).toBeTruthy();
+    await reviewAuthenticityReport(db, admin.id, pending.id, "cleared", "Verified with the creator");
+    const r = await recomputeAuthenticity(db, creator.id);
+    expect(r.score).toBeGreaterThanOrEqual(75);
+    const reports = await db.select().from(s.authenticityReports).where(eq(s.authenticityReports.reviewStatus, "pending"));
+    expect(reports).toHaveLength(0);
+  });
+});

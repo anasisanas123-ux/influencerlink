@@ -165,21 +165,37 @@ export async function recomputeAuthenticity(db: DB, creatorId: string) {
     inputs.push({ platform: a.platform, snapshots: snaps });
   }
   const r = scoreAuthenticity(inputs);
+  const serious = r.flags.some((f) => f.severity !== "low");
+
+  // Keep a human decision while the same problems are found again: a re-check must not
+  // put a cleared creator back in the queue, or un-confirm a confirmed fake.
+  const [prev] = await db
+    .select()
+    .from(s.authenticityReports)
+    .where(and(eq(s.authenticityReports.creatorId, creatorId), inArray(s.authenticityReports.reviewStatus, ["cleared", "confirmed"]), sql`${s.authenticityReports.reviewedBy} is not null`))
+    .orderBy(desc(s.authenticityReports.createdAt))
+    .limit(1);
+  const key = (flags: { code: string; severity: string }[]) => flags.filter((f) => f.severity !== "low").map((f) => f.code).sort().join(",");
+  const carried = serious && prev && key(prev.flags) === key(r.flags) ? prev : null;
+  const score = !carried ? r.score : carried.reviewStatus === "cleared" ? Math.max(r.score, 75) : Math.min(r.score, 30);
+
   await db.transaction(async (tx) => {
     await tx
       .update(s.creatorProfiles)
-      .set({ authenticityScore: inputs.length ? r.score : null, authenticityConfidence: r.confidence, authenticityCheckedAt: new Date() })
+      .set({ authenticityScore: inputs.length ? score : null, authenticityConfidence: r.confidence, authenticityCheckedAt: new Date() })
       .where(eq(s.creatorProfiles.userId, creatorId));
     await tx.insert(s.authenticityReports).values({
       creatorId,
       score: r.score,
       confidence: r.confidence,
       flags: r.flags,
-      // Anything with a medium/high flag goes to the human review queue.
-      reviewStatus: r.flags.some((f) => f.severity !== "low") ? "pending" : "cleared",
+      // Anything with a medium/high flag goes to the human review queue, unless a person already decided on these same flags.
+      reviewStatus: carried ? carried.reviewStatus : serious ? "pending" : "cleared",
+      reviewNote: carried ? `Same flags as before; keeping the earlier decision (${carried.reviewNote ?? ""})` : null,
+      reviewedBy: carried?.reviewedBy ?? null,
     });
   });
-  return r;
+  return { ...r, score };
 }
 
 /** Monthly re-check: refresh API-linked accounts, then re-score everyone. */

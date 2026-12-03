@@ -17,12 +17,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const user = await getCurrentUser();
   const links =
     user?.role === "brand"
-      ? [["/brand", "Dashboard"], ["/creators", "Find creators"], ["/brand/campaigns/new", "New campaign"], ["/upgrade", "Upgrade"]]
+      ? [["/brand", "Dashboard"], ["/creators", "Find creators"], ["/brand/campaigns/new", "New campaign"], ["/messages", "Messages"], ["/brand/payments", "Payments"], ["/upgrade", "Upgrade"]]
       : user?.role === "creator"
-        ? [["/creator", "Dashboard"], ["/creator/profile", "Profile"], ["/creator/accounts", "Social accounts"], ["/upgrade", "Get featured"]]
+        ? [["/creator", "Dashboard"], ["/creator/profile", "Profile"], ["/creator/accounts", "Social accounts"], ["/messages", "Messages"], ["/creator/earnings", "Earnings"], ["/upgrade", "Get featured"]]
         : user?.role === "admin"
-          ? [["/admin", "Review queue"], ["/creators", "Creators"]]
-          : [["/creators", "Browse creators"]];
+          ? [["/admin", "Review queue"], ["/admin/users", "Users"], ["/admin/bookings", "Bookings"], ["/creators", "Creators"]]
+          : [["/creators", "Browse creators"], ["/how-it-works", "How it works"], ["/pricing", "Pricing"], ["/about", "About"]];
 
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
@@ -41,9 +41,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </div>
             {user ? (
               <form action={logout} className="flex items-center gap-3 text-sm">
-                <span className="text-ink-soft">
+                <Link href="/settings" className="text-ink-soft hover:text-ink" title="Settings">
                   {user.name} · <span className="capitalize">{user.role}</span>
-                </span>
+                </Link>
                 <button className="text-brand hover:underline">Log out</button>
               </form>
             ) : (
@@ -55,8 +55,30 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </nav>
         </header>
         <div className="flex-1">{children}</div>
-        <footer className="border-t border-line bg-white py-6 text-center text-xs text-ink-soft">
-          InfluenceLink is an academic Technopreneurship project (Iqra University). Payments run in test mode.
+        <footer className="border-t border-line bg-white">
+          <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 text-sm sm:grid-cols-4">
+            <div>
+              <div className="font-bold">Influence<span className="text-brand">Link</span></div>
+              <p className="mt-1 text-xs text-ink-soft">Real creators. Payment held until the work is done.</p>
+            </div>
+            {[
+              ["Product", [["/how-it-works", "How it works"], ["/pricing", "Pricing"], ["/creators", "Browse creators"]]],
+              ["Company", [["/about", "About"], ["/faq", "FAQ"], ["/contact", "Contact"]]],
+              ["Legal", [["/terms", "Terms of use"], ["/privacy", "Privacy"]]],
+            ].map(([heading, items]) => (
+              <div key={heading as string}>
+                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">{heading as string}</div>
+                <ul className="space-y-1">
+                  {(items as string[][]).map(([href, label]) => (
+                    <li key={href}><Link href={href} className="text-ink-soft hover:text-ink">{label}</Link></li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="border-t border-line py-4 text-center text-xs text-ink-soft">
+            InfluenceLink is an academic Technopreneurship project (Iqra University). Payments run in test mode.
+          </p>
         </footer>
       </body>
     </html>

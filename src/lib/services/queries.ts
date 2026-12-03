@@ -215,3 +215,175 @@ export async function adminQueues(db: DB) {
     totals: { ...totals, subscriptions: Number(subscriptions) },
   };
 }
+
+// ---------- inbox ----------
+
+/** Every booking conversation the user is part of, newest activity first. */
+export async function inbox(db: DB, userId: string) {
+  return db
+    .select({
+      bookingId: s.bookings.id,
+      title: s.bookings.title,
+      status: s.bookings.status,
+      brandId: s.bookings.brandId,
+      brandName: brandP.companyName,
+      creatorName: creatorP.displayName,
+      lastBody: sql<string>`(select m.body from ${s.messages} m where m.booking_id = ${s.bookings.id} order by m.created_at desc limit 1)`,
+      lastAt: sql<Date>`(select max(m.created_at) from ${s.messages} m where m.booking_id = ${s.bookings.id})`.mapWith((v) => (v ? new Date(v) : null)),
+      lastFromSystem: sql<boolean>`(select m.sender_id is null from ${s.messages} m where m.booking_id = ${s.bookings.id} order by m.created_at desc limit 1)`,
+      count: sql<number>`(select count(*)::int from ${s.messages} m where m.booking_id = ${s.bookings.id} and m.sender_id is not null)`,
+    })
+    .from(s.bookings)
+    .innerJoin(brandP, eq(brandP.userId, s.bookings.brandId))
+    .innerJoin(creatorP, eq(creatorP.userId, s.bookings.creatorId))
+    .where(or(eq(s.bookings.brandId, userId), eq(s.bookings.creatorId, userId)))
+    .orderBy(sql`(select max(m.created_at) from ${s.messages} m where m.booking_id = ${s.bookings.id}) desc nulls last`)
+    .limit(100);
+}
+
+// ---------- money history ----------
+
+const LEDGER_LABEL = {
+  escrow_in: "Paid into escrow",
+  release_creator: "Released to creator",
+  commission: "InfluenceLink fee (15%)",
+  refund_brand: "Refund to brand",
+} as const;
+
+export async function creatorEarnings(db: DB, creatorId: string) {
+  const releases = await db
+    .select({ id: s.ledgerEntries.id, at: s.ledgerEntries.createdAt, amountPkr: s.ledgerEntries.amountPkr, bookingId: s.bookings.id, title: s.bookings.title, brandName: brandP.companyName, milestone: s.milestones.title })
+    .from(s.ledgerEntries)
+    .innerJoin(s.bookings, eq(s.bookings.id, s.ledgerEntries.bookingId))
+    .innerJoin(brandP, eq(brandP.userId, s.bookings.brandId))
+    .leftJoin(s.milestones, eq(s.milestones.id, s.ledgerEntries.milestoneId))
+    .where(and(eq(s.bookings.creatorId, creatorId), eq(s.ledgerEntries.type, "release_creator")))
+    .orderBy(desc(s.ledgerEntries.createdAt))
+    .limit(200);
+  const payouts = await db.select().from(s.payouts).where(eq(s.payouts.creatorId, creatorId)).orderBy(desc(s.payouts.createdAt)).limit(100);
+  // Earnings per month (last 6 months with activity)
+  const monthly = new Map<string, number>();
+  for (const r of releases) {
+    const k = r.at.toISOString().slice(0, 7);
+    monthly.set(k, (monthly.get(k) ?? 0) + r.amountPkr);
+  }
+  return { releases, payouts, monthly: [...monthly.entries()].sort().slice(-6) };
+}
+
+export async function brandPayments(db: DB, brandId: string) {
+  const ledger = await db
+    .select({ id: s.ledgerEntries.id, at: s.ledgerEntries.createdAt, type: s.ledgerEntries.type, amountPkr: s.ledgerEntries.amountPkr, bookingId: s.bookings.id, title: s.bookings.title, creatorName: creatorP.displayName })
+    .from(s.ledgerEntries)
+    .innerJoin(s.bookings, eq(s.bookings.id, s.ledgerEntries.bookingId))
+    .innerJoin(creatorP, eq(creatorP.userId, s.bookings.creatorId))
+    .where(and(eq(s.bookings.brandId, brandId), inArray(s.ledgerEntries.type, ["escrow_in", "refund_brand"])))
+    .orderBy(desc(s.ledgerEntries.createdAt))
+    .limit(200);
+  const purchases = await db.select().from(s.purchases).where(and(eq(s.purchases.userId, brandId), eq(s.purchases.status, "succeeded"))).orderBy(desc(s.purchases.completedAt));
+  const [held] = await db
+    .select({ v: sql<number>`coalesce(sum(case when ${s.ledgerEntries.type} = 'escrow_in' then ${s.ledgerEntries.amountPkr} else -${s.ledgerEntries.amountPkr} end),0)::int` })
+    .from(s.ledgerEntries)
+    .innerJoin(s.bookings, eq(s.bookings.id, s.ledgerEntries.bookingId))
+    .where(eq(s.bookings.brandId, brandId));
+  const paidIn = ledger.filter((l) => l.type === "escrow_in").reduce((a, l) => a + l.amountPkr, 0);
+  const refunded = ledger.filter((l) => l.type === "refund_brand").reduce((a, l) => a + l.amountPkr, 0);
+  return { ledger, purchases, totals: { paidIn, refunded, held: Number(held.v), extras: purchases.reduce((a, p) => a + p.amountPkr, 0) } };
+}
+
+export { LEDGER_LABEL };
+
+// ---------- public brand page ----------
+
+export async function getBrand(db: DB, id: string) {
+  const [b] = await db.select().from(s.brandProfiles).where(eq(s.brandProfiles.userId, id));
+  if (!b) return null;
+  const reviews = await db
+    .select({ rating: s.reviews.rating, comment: s.reviews.comment, createdAt: s.reviews.createdAt, from: s.creatorProfiles.displayName, fromId: s.creatorProfiles.userId })
+    .from(s.reviews)
+    .innerJoin(s.creatorProfiles, eq(s.creatorProfiles.userId, s.reviews.fromUserId))
+    .where(eq(s.reviews.toUserId, id))
+    .orderBy(desc(s.reviews.createdAt))
+    .limit(30);
+  const [stats] = await db
+    .select({
+      completed: sql<number>`count(*) filter (where ${s.bookings.status} = 'completed')::int`,
+      active: sql<number>`count(*) filter (where ${s.bookings.status} = 'in_progress')::int`,
+      creators: sql<number>`count(distinct ${s.bookings.creatorId}) filter (where ${s.bookings.status} in ('completed','in_progress'))::int`,
+    })
+    .from(s.bookings)
+    .where(eq(s.bookings.brandId, id));
+  const [disputes] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(s.disputes)
+    .innerJoin(s.bookings, eq(s.bookings.id, s.disputes.bookingId))
+    .where(eq(s.bookings.brandId, id));
+  const worked = await db
+    .selectDistinct({ id: s.creatorProfiles.userId, name: s.creatorProfiles.displayName })
+    .from(s.bookings)
+    .innerJoin(s.creatorProfiles, eq(s.creatorProfiles.userId, s.bookings.creatorId))
+    .where(and(eq(s.bookings.brandId, id), eq(s.bookings.status, "completed")))
+    .limit(12);
+  const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : null;
+  const premium = b.premiumUntil != null && b.premiumUntil.getTime() > Date.now();
+  return { ...b, premium, reviews, avg, worked, stats: { completed: Number(stats.completed), active: Number(stats.active), creators: Number(stats.creators), disputes: Number(disputes.n) } };
+}
+
+// ---------- admin lists ----------
+
+export async function adminUsers(db: DB, f: { q?: string; role?: "brand" | "creator" | "admin" }) {
+  const conds = [];
+  if (f.role) conds.push(eq(s.users.role, f.role));
+  if (f.q) conds.push(or(ilike(s.users.name, `%${f.q}%`), ilike(s.users.email, `%${f.q}%`), ilike(brandP.companyName, `%${f.q}%`), ilike(creatorP.displayName, `%${f.q}%`)));
+  return db
+    .select({
+      id: s.users.id, name: s.users.name, email: s.users.email, username: s.users.username, role: s.users.role, createdAt: s.users.createdAt,
+      company: brandP.companyName, display: creatorP.displayName, score: creatorP.authenticityScore,
+      brandPremium: brandP.premiumUntil, creatorPremium: creatorP.premiumUntil, featured: creatorP.featuredUntil,
+      bookings: sql<number>`(select count(*)::int from ${s.bookings} b where b.brand_id = ${s.users.id} or b.creator_id = ${s.users.id})`,
+    })
+    .from(s.users)
+    .leftJoin(brandP, eq(brandP.userId, s.users.id))
+    .leftJoin(creatorP, eq(creatorP.userId, s.users.id))
+    .where(conds.length ? and(...conds) : undefined)
+    .orderBy(desc(s.users.createdAt))
+    .limit(300);
+}
+
+export async function adminBookings(db: DB, status?: (typeof s.bookingStatusEnum.enumValues)[number]) {
+  return db
+    .select({
+      id: s.bookings.id, title: s.bookings.title, status: s.bookings.status, type: s.bookings.type, platform: s.bookings.platform, createdAt: s.bookings.createdAt,
+      brandName: brandP.companyName, creatorName: creatorP.displayName,
+      total: sql<number>`(select coalesce(sum(m.amount_pkr),0)::int from ${s.milestones} m where m.booking_id = ${s.bookings.id})`,
+      held: sql<number>`(select coalesce(sum(case when l.type = 'escrow_in' then l.amount_pkr else -l.amount_pkr end),0)::int from ${s.ledgerEntries} l where l.booking_id = ${s.bookings.id})`,
+    })
+    .from(s.bookings)
+    .innerJoin(brandP, eq(brandP.userId, s.bookings.brandId))
+    .innerJoin(creatorP, eq(creatorP.userId, s.bookings.creatorId))
+    .where(status ? eq(s.bookings.status, status) : undefined)
+    .orderBy(desc(s.bookings.createdAt))
+    .limit(300);
+}
+
+export async function adminTransactions(db: DB) {
+  const ledger = await db
+    .select({ id: s.ledgerEntries.id, at: s.ledgerEntries.createdAt, type: s.ledgerEntries.type, amountPkr: s.ledgerEntries.amountPkr, note: s.ledgerEntries.note, bookingId: s.bookings.id, title: s.bookings.title })
+    .from(s.ledgerEntries)
+    .innerJoin(s.bookings, eq(s.bookings.id, s.ledgerEntries.bookingId))
+    .orderBy(desc(s.ledgerEntries.createdAt))
+    .limit(300);
+  const purchases = await db
+    .select({ p: s.purchases, name: s.users.name })
+    .from(s.purchases)
+    .innerJoin(s.users, eq(s.users.id, s.purchases.userId))
+    .where(eq(s.purchases.status, "succeeded"))
+    .orderBy(desc(s.purchases.completedAt))
+    .limit(100);
+  const payouts = await db
+    .select({ p: s.payouts, name: s.creatorProfiles.displayName })
+    .from(s.payouts)
+    .innerJoin(s.creatorProfiles, eq(s.creatorProfiles.userId, s.payouts.creatorId))
+    .orderBy(desc(s.payouts.createdAt))
+    .limit(100);
+  return { ledger, purchases, payouts };
+}
